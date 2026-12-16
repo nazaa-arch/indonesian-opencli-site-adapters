@@ -1,0 +1,50 @@
+{
+  "adapter_id": "local-koperasi-dashboard",
+  "name": "Local Koperasi & UMKM ERP Dashboard",
+  "portal_name": "Koperasi Simpan Pinjam / UMKM Localhost Portal",
+  "category": "accounting",
+  "version": "1.0.0",
+  "base_url": "http://localhost:3005",
+  "allowed_domains": ["localhost", "127.0.0.1"],
+  "auth_mode": "session_cookie",
+  "rate_limit_rpm": 30,
+  "description": "Localhost dashboard adapter for Indonesian UMKM/Koperasi daily cashbook and member SHU summaries.",
+  "notes": [
+    "HTTP is permitted strictly for localhost/127.0.0.1 local dashboards.",
+    "Member loan approvals remain human-only."
+  ],
+  "actions": [
+    {
+      "name": "fetch_daily_cashbook",
+      "summary": "Extract daily kas masuk/keluar summary from local UMKM dashboard.",
+      "target_path": "/kas/harian",
+      "risk_level": "read_only",
+      "requires_confirmation": false,
+      "params": [
+        {
+          "name": "date",
+          "param_type": "date",
+          "description": "Cashbook date (YYYY-MM-DD).",
+          "required": true,
+          "sensitive": false,
+          "example": "2026-12-16"
+        }
+      ],
+      "steps": [
+        {
+          "order": 1,
+          "tool": "browser_navigate",
+          "description": "Open local UMKM daily cashbook view.",
+          "wait_for": "table#kas-harian"
+        },
+        {
+          "order": 2,
+          "tool": "browser_extract",
+          "description": "Extract opening balance, cash-in, cash-out, and closing balance.",
+          "selector": "table#kas-harian"
+        }
+      ],
+      "output_fields": ["date", "saldo_awal_idr", "kas_masuk_idr", "kas_keluar_idr", "saldo_akhir_idr"]
+    }
+  ]
+}

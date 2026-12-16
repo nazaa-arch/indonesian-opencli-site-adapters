@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "indonesian-opencli-site-adapters"
+version = "0.1.0"
+description = "Collection of safe OpenCLI/Browser-MCP site adapters for automating Indonesian business portals and dashboards."
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+authors = [
+  {name = "Muhammad Naza Firmansyah"}
+]
+dependencies = []
+
+[project.scripts]
+id-opencli = "indonesian_opencli_adapters.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["indonesian_opencli_adapters*"]
