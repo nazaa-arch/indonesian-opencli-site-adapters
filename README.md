@@ -1,5 +1,7 @@
 # Indonesian OpenCLI & Browser-MCP Site Adapters
 
+[![CI](https://github.com/nazaa-arch/indonesian-opencli-site-adapters/actions/workflows/ci.yml/badge.svg)](https://github.com/nazaa-arch/indonesian-opencli-site-adapters/actions/workflows/ci.yml) ![Update](https://img.shields.io/badge/label-update%20%7C%202026--12--19-2ea44f) ![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)
+
 A collection of **safe, policy-gated OpenCLI and Browser-MCP site adapters** for automating Indonesian business portals and local dashboards — inspired by [`jackwener/OpenCLI`](https://github.com/trending) and designed with strict human-in-the-loop checkpoints, Indonesian PII redaction, domain allowlisting, and rate limiting.
 
 ---
