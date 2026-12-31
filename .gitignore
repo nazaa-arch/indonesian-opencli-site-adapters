@@ -21,6 +21,13 @@ out/
 dist/
 build/
 npm-debug.log*
+next-env.d.ts
+
+# Local runtime state (SQLite rate limits & JSONL audit logs)
+*.db
+*.db-shm
+*.db-wal
+*.jsonl
 
 # OS / Editor
 .DS_Store

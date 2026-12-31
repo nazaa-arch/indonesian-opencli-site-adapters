@@ -1,3 +1,4 @@
+import json
 import unittest
 from pathlib import Path
 
@@ -11,9 +12,16 @@ class RegistryAndExporterTests(unittest.TestCase):
         self.registry = get_default_registry()
         self.root = Path(__file__).resolve().parent.parent
 
-    def test_builtin_catalog_and_filters(self) -> None:
+    def test_builtin_catalog_single_source_and_filters(self) -> None:
+        catalog_path = self.root / "indonesian_opencli_adapters" / "catalog.json"
+        schema_path = self.root / "schemas" / "site-adapter-v1.json"
+        self.assertTrue(catalog_path.exists())
+        self.assertTrue(schema_path.exists())
+        raw_catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+
         all_adapters = self.registry.list_adapters()
-        self.assertGreaterEqual(len(all_adapters), 8)
+        self.assertEqual(len(all_adapters), len(raw_catalog))
+        self.assertEqual(len(all_adapters), 8)
 
         tax_adapters = self.registry.list_adapters(category=AdapterCategory.TAX)
         self.assertEqual([a.adapter_id for a in tax_adapters], ["djp-coretax"])
@@ -35,6 +43,7 @@ class RegistryAndExporterTests(unittest.TestCase):
         self.assertEqual(manifest["id"], "bpjs-sipp")
         self.assertEqual(manifest["allowedDomains"], ["*.bpjsketenagakerjaan.go.id"])
         self.assertEqual(len(manifest["commands"]), 3)
+        self.assertIn("schemas/site-adapter-v1.json", manifest["$schema"])
 
         mcp_doc = export_mcp_tools(bpjs)
         self.assertEqual(mcp_doc["server"], "opencli-bpjs-sipp")
@@ -42,7 +51,7 @@ class RegistryAndExporterTests(unittest.TestCase):
         self.assertIn("bpjs_sipp__fetch_iuran_summary", tool_names)
         self.assertTrue(mcp_doc["tools"][0]["annotations"]["readOnlyHint"])
 
-    def test_typescript_starter_files_present_and_consistent(self) -> None:
+    def test_typescript_frontend_consumes_single_source_catalog(self) -> None:
         required_ts = [
             self.root / "package.json",
             self.root / "tsconfig.json",
@@ -55,8 +64,7 @@ class RegistryAndExporterTests(unittest.TestCase):
             self.assertTrue(path.exists(), f"Missing TS/Next.js file: {path}")
 
         ts_adapters = (self.root / "src" / "lib" / "adapters.ts").read_text(encoding="utf-8")
-        for expected_id in ("djp-coretax", "bpjs-sipp", "oss-rba", "lpse-spse", "bi-kurs"):
-            self.assertIn(expected_id, ts_adapters)
+        self.assertIn("catalog.json", ts_adapters)
 
 
 if __name__ == "__main__":

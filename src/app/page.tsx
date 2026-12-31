@@ -19,6 +19,7 @@ const CATEGORIES: Array<{ value: "all" | AdapterCategory; label: string }> = [
 export default function AdapterCatalogPage() {
   const categoryId = useId();
   const targetId = useId();
+  const modeId = useId();
   const [categoryFilter, setCategoryFilter] = useState<"all" | AdapterCategory>("all");
   const [selectedAdapterId, setSelectedAdapterId] = useState<string>(
     INDONESIAN_ADAPTERS[0].adapterId
@@ -27,6 +28,7 @@ export default function AdapterCatalogPage() {
     INDONESIAN_ADAPTERS[0].actions[0].name
   );
   const [target, setTarget] = useState<"opencli" | "browser-mcp">("browser-mcp");
+  const [dryRun, setDryRun] = useState<boolean>(true);
   const [confirm, setConfirm] = useState<boolean>(false);
   const [paramValues, setParamValues] = useState<Record<string, string>>({});
 
@@ -55,10 +57,24 @@ export default function AdapterCatalogPage() {
       compileSafePlan(activeAdapter, activeAction, paramValues, {
         target,
         confirm,
-        dryRun: true,
+        dryRun,
       }),
-    [activeAdapter, activeAction, paramValues, target, confirm]
+    [activeAdapter, activeAction, paramValues, target, confirm, dryRun]
   );
+
+  function handleCategoryChange(nextCategory: "all" | AdapterCategory) {
+    setCategoryFilter(nextCategory);
+    const nextList =
+      nextCategory === "all"
+        ? INDONESIAN_ADAPTERS
+        : INDONESIAN_ADAPTERS.filter((a) => a.category === nextCategory);
+    if (nextList.length > 0 && !nextList.some((a) => a.adapterId === selectedAdapterId)) {
+      setSelectedAdapterId(nextList[0].adapterId);
+      setSelectedActionName(nextList[0].actions[0].name);
+      setParamValues({});
+      setConfirm(false);
+    }
+  }
 
   function handleSelectAdapter(adapterId: string) {
     setSelectedAdapterId(adapterId);
@@ -86,13 +102,13 @@ export default function AdapterCatalogPage() {
             Indonesian OpenCLI &amp; Browser-MCP Site Adapters
           </h1>
           <p style={{ margin: "0.35rem 0 0", color: "var(--text-muted)" }}>
-            Policy-gated, PII-redacted automation adapters for Indonesian business portals and
-            local dashboards.
+            Policy-gated, zero-PII-leakage automation adapters synced from{" "}
+            <code>catalog.json</code>.
           </p>
         </div>
         <nav aria-label="Primary">
           <span className="badge badge--read_only">
-            {INDONESIAN_ADAPTERS.length} Verified Adapters
+            {INDONESIAN_ADAPTERS.length} Adapters · v2.0.0
           </span>
         </nav>
       </header>
@@ -110,7 +126,7 @@ export default function AdapterCatalogPage() {
                 id={categoryId}
                 className="select"
                 value={categoryFilter}
-                onChange={(e) => setCategoryFilter(e.target.value as "all" | AdapterCategory)}
+                onChange={(e) => handleCategoryChange(e.target.value as "all" | AdapterCategory)}
               >
                 {CATEGORIES.map((c) => (
                   <option key={c.value} value={c.value}>
@@ -186,6 +202,7 @@ export default function AdapterCatalogPage() {
                 value={activeAction.name}
                 onChange={(e) => {
                   setSelectedActionName(e.target.value);
+                  setParamValues({});
                   setConfirm(false);
                 }}
               >
@@ -209,9 +226,26 @@ export default function AdapterCatalogPage() {
                 <option value="opencli">OpenCLI Manifest Plan</option>
               </select>
             </div>
+
+            <div className="field">
+              <label htmlFor={modeId}>Evaluation mode</label>
+              <select
+                id={modeId}
+                className="select"
+                value={dryRun ? "dry-run" : "execute"}
+                onChange={(e) => setDryRun(e.target.value === "dry-run")}
+              >
+                <option value="dry-run">Dry-Run Preview</option>
+                <option value="execute">Execute (--execute)</option>
+              </select>
+            </div>
           </div>
 
           <p style={{ marginTop: 0, color: "var(--text-muted)" }}>{activeAction.summary}</p>
+          <p className="field-hint" style={{ marginTop: "-0.35rem", marginBottom: "0.75rem" }}>
+            Sensitive parameters are rendered as <code>{"${SENSITIVE:<name>}"}</code> bindings in
+            generated commands — never raw PII.
+          </p>
 
           <form onSubmit={(e) => e.preventDefault()}>
             {activeAction.params.map((param) => {
@@ -221,7 +255,7 @@ export default function AdapterCatalogPage() {
                 <div className="field" key={param.name} style={{ marginBottom: "0.75rem" }}>
                   <label htmlFor={inputId}>
                     {param.name} ({param.paramType})
-                    {param.sensitive ? " · PII Masked" : ""}
+                    {param.sensitive ? " · PII Binding" : ""}
                   </label>
                   <span id={hintId} className="field-hint">
                     {param.description}
@@ -262,8 +296,7 @@ export default function AdapterCatalogPage() {
             ) : compiled.plan ? (
               <>
                 <div>
-                  Policy Status:{" "}
-                  <strong>{compiled.plan.policy.status}</strong>{" "}
+                  Policy Status: <strong>{compiled.plan.policy.status}</strong>{" "}
                   {renderRiskBadge(compiled.plan.riskLevel)}
                 </div>
                 <pre className="code-block">

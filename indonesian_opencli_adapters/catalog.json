@@ -1,0 +1,910 @@
+[
+  {
+    "adapter_id": "djp-coretax",
+    "name": "DJP Coretax & Pajak Online",
+    "portal_name": "Direktorat Jenderal Pajak (Coretax / DJP Online)",
+    "category": "tax",
+    "version": "2.0.0",
+    "base_url": "https://coretaxdjp.pajak.go.id",
+    "allowed_domains": ["*.pajak.go.id"],
+    "auth_mode": "manual_login_handoff",
+    "rate_limit_rpm": 12,
+    "description": "Safe read-only tax status checks and e-Billing draft staging for Indonesian DJP portals without bypassing OTP, CAPTCHA, or e-Sign.",
+    "notes": [
+      "Human completes NPWP/NIK + password + CAPTCHA login in the browser pane.",
+      "Final tax payment and SPT e-Sign submission are intentionally blocked from auto-submit.",
+      "Authenticated portal DOM selectors are starter templates subject to live portal UI updates."
+    ],
+    "actions": [
+      {
+        "name": "check_ebilling_status",
+        "summary": "Check 15-digit Kode Billing payment status in DJP portal.",
+        "target_path": "/ebilling/inquiry",
+        "risk_level": "read_only",
+        "requires_confirmation": false,
+        "params": [
+          {
+            "name": "npwp",
+            "param_type": "npwp",
+            "description": "15 or 16-digit taxpayer NPWP/NIK.",
+            "required": true,
+            "sensitive": true,
+            "example": "0123456789012345"
+          },
+          {
+            "name": "billing_code",
+            "param_type": "billing_code",
+            "description": "15-digit Kode Billing e-Billing ID.",
+            "required": true,
+            "sensitive": true,
+            "example": "021948571234567"
+          }
+        ],
+        "steps": [
+          {
+            "order": 1,
+            "tool": "browser_navigate",
+            "description": "Open DJP e-Billing inquiry page.",
+            "wait_for": "[data-testid='billing-inquiry-form']"
+          },
+          {
+            "order": 2,
+            "tool": "browser_checkpoint",
+            "description": "Pause if session is unauthenticated or CAPTCHA is shown.",
+            "human_checkpoint": true
+          },
+          {
+            "order": 3,
+            "tool": "browser_fill",
+            "description": "Fill Kode Billing field.",
+            "selector": "input[name='kodeBilling']",
+            "value_template": "{billing_code}"
+          },
+          {
+            "order": 4,
+            "tool": "browser_click",
+            "description": "Trigger billing status inquiry search.",
+            "selector": "button[type='submit']"
+          },
+          {
+            "order": 5,
+            "tool": "browser_wait",
+            "description": "Wait for billing status result table.",
+            "wait_for": "[data-testid='billing-result-table']"
+          },
+          {
+            "order": 6,
+            "tool": "browser_extract",
+            "description": "Read payment status, NTPN, and expiry timestamp.",
+            "selector": "[data-testid='billing-result-table']"
+          }
+        ],
+        "output_fields": ["billing_code", "status", "ntpn", "amount_idr", "expired_at"]
+      },
+      {
+        "name": "list_spt_status",
+        "summary": "List SPT Masa/Tahunan filing status for a reporting period.",
+        "target_path": "/spt/riwayat",
+        "risk_level": "read_only",
+        "requires_confirmation": false,
+        "params": [
+          {
+            "name": "npwp",
+            "param_type": "npwp",
+            "description": "15 or 16-digit taxpayer NPWP.",
+            "required": true,
+            "sensitive": true,
+            "example": "0123456789012345"
+          },
+          {
+            "name": "period",
+            "param_type": "period",
+            "description": "Reporting tax period (YYYY-MM).",
+            "required": true,
+            "example": "2026-11"
+          }
+        ],
+        "steps": [
+          {
+            "order": 1,
+            "tool": "browser_navigate",
+            "description": "Open SPT filing history view.",
+            "wait_for": "[data-testid='spt-history-table']"
+          },
+          {
+            "order": 2,
+            "tool": "browser_checkpoint",
+            "description": "Pause for manual login if session expired.",
+            "human_checkpoint": true
+          },
+          {
+            "order": 3,
+            "tool": "browser_fill",
+            "description": "Filter SPT history by reporting period.",
+            "selector": "input[name='masaPajak']",
+            "value_template": "{period}"
+          },
+          {
+            "order": 4,
+            "tool": "browser_click",
+            "description": "Apply tax period filter.",
+            "selector": "button[data-action='filter-spt']"
+          },
+          {
+            "order": 5,
+            "tool": "browser_extract",
+            "description": "Extract BPE receipt numbers and filing statuses.",
+            "selector": "[data-testid='spt-history-table'] tbody tr"
+          }
+        ],
+        "output_fields": ["period", "spt_type", "filing_status", "bpe_number"]
+      },
+      {
+        "name": "prepare_ebilling_draft",
+        "summary": "Fill e-Billing draft form for finance review (no payment execution).",
+        "target_path": "/ebilling/create",
+        "risk_level": "draft_write",
+        "requires_confirmation": true,
+        "human_checkpoint_reason": "Review KAP/KJS tax code and nominal IDR before creating Kode Billing.",
+        "params": [
+          {
+            "name": "npwp",
+            "param_type": "npwp",
+            "description": "15 or 16-digit taxpayer NPWP.",
+            "required": true,
+            "sensitive": true,
+            "example": "0123456789012345"
+          },
+          {
+            "name": "period",
+            "param_type": "period",
+            "description": "Tax period (YYYY-MM).",
+            "required": true,
+            "example": "2026-11"
+          },
+          {
+            "name": "amount_idr",
+            "param_type": "idr_amount",
+            "description": "Tax nominal in Rupiah.",
+            "required": true,
+            "example": "2500000"
+          }
+        ],
+        "steps": [
+          {
+            "order": 1,
+            "tool": "browser_navigate",
+            "description": "Open e-Billing creation form.",
+            "wait_for": "form#ebilling-draft"
+          },
+          {
+            "order": 2,
+            "tool": "browser_checkpoint",
+            "description": "Pause for manual authentication/CAPTCHA if required.",
+            "human_checkpoint": true
+          },
+          {
+            "order": 3,
+            "tool": "browser_fill",
+            "description": "Fill Masa Pajak field.",
+            "selector": "input[name='masaPajak']",
+            "value_template": "{period}"
+          },
+          {
+            "order": 4,
+            "tool": "browser_fill",
+            "description": "Fill Jumlah Setor field in IDR.",
+            "selector": "input[name='jumlahSetor']",
+            "value_template": "{amount_idr}"
+          },
+          {
+            "order": 5,
+            "tool": "browser_checkpoint",
+            "description": "Stop for human verification before clicking Create Billing.",
+            "human_checkpoint": true
+          }
+        ],
+        "output_fields": ["draft_ready", "period", "amount_idr"]
+      },
+      {
+        "name": "submit_spt_esign",
+        "summary": "Final SPT submission with e-Sign passphrase (blocked for human execution).",
+        "target_path": "/spt/submit",
+        "risk_level": "blocked_human_only",
+        "requires_confirmation": true,
+        "human_checkpoint_reason": "Final SPT submission requires human e-Sign passphrase, OTP, and CAPTCHA.",
+        "params": [
+          {
+            "name": "npwp",
+            "param_type": "npwp",
+            "description": "Taxpayer NPWP.",
+            "required": true,
+            "sensitive": true,
+            "example": "0123456789012345"
+          }
+        ],
+        "steps": [],
+        "output_fields": []
+      }
+    ]
+  },
+  {
+    "adapter_id": "bpjs-sipp",
+    "name": "BPJS Ketenagakerjaan SIPP Online",
+    "portal_name": "SIPP BPJS Ketenagakerjaan",
+    "category": "social_security",
+    "version": "2.0.0",
+    "base_url": "https://sipp.bpjsketenagakerjaan.go.id",
+    "allowed_domains": ["*.bpjsketenagakerjaan.go.id"],
+    "auth_mode": "manual_login_handoff",
+    "rate_limit_rpm": 10,
+    "description": "Safe HR compliance adapter for checking monthly BPJS TK iuran summaries, verifying participant NIK status, and staging worker mutation drafts.",
+    "notes": [
+      "Authenticated portal DOM selectors are starter templates subject to live portal UI updates."
+    ],
+    "actions": [
+      {
+        "name": "fetch_iuran_summary",
+        "summary": "Read monthly BPJS Ketenagakerjaan contribution (iuran) summary.",
+        "target_path": "/iuran/ringkasan",
+        "risk_level": "read_only",
+        "requires_confirmation": false,
+        "params": [
+          {
+            "name": "npp",
+            "param_type": "identifier",
+            "description": "Company NPP registration code.",
+            "required": true,
+            "example": "18004521"
+          },
+          {
+            "name": "period",
+            "param_type": "period",
+            "description": "Payroll contribution period (YYYY-MM).",
+            "required": true,
+            "example": "2026-11"
+          }
+        ],
+        "steps": [
+          {
+            "order": 1,
+            "tool": "browser_navigate",
+            "description": "Navigate to SIPP monthly iuran summary.",
+            "wait_for": "#table-iuran-ringkasan"
+          },
+          {
+            "order": 2,
+            "tool": "browser_checkpoint",
+            "description": "Require manual HR login if session expired.",
+            "human_checkpoint": true
+          },
+          {
+            "order": 3,
+            "tool": "browser_select",
+            "description": "Select payroll contribution period.",
+            "selector": "select[name='periodeIuran']",
+            "value_template": "{period}"
+          },
+          {
+            "order": 4,
+            "tool": "browser_extract",
+            "description": "Extract total workers, total iuran IDR, and payment status.",
+            "selector": "#table-iuran-ringkasan"
+          }
+        ],
+        "output_fields": ["npp", "period", "active_workers", "total_iuran_idr", "paid"]
+      },
+      {
+        "name": "check_tk_eligibility",
+        "summary": "Verify active BPJS TK participant status by 16-digit NIK.",
+        "target_path": "/tenaga-kerja/cek",
+        "risk_level": "read_only",
+        "requires_confirmation": false,
+        "params": [
+          {
+            "name": "nik",
+            "param_type": "nik",
+            "description": "16-digit employee NIK.",
+            "required": true,
+            "sensitive": true,
+            "example": "3174011508950002"
+          }
+        ],
+        "steps": [
+          {
+            "order": 1,
+            "tool": "browser_navigate",
+            "description": "Open participant verification lookup.",
+            "wait_for": "input[name='nik']"
+          },
+          {
+            "order": 2,
+            "tool": "browser_checkpoint",
+            "description": "Pause for manual HR login if session expired.",
+            "human_checkpoint": true
+          },
+          {
+            "order": 3,
+            "tool": "browser_fill",
+            "description": "Enter employee NIK into lookup input.",
+            "selector": "input[name='nik']",
+            "value_template": "{nik}"
+          },
+          {
+            "order": 4,
+            "tool": "browser_click",
+            "description": "Submit participant eligibility lookup.",
+            "selector": "button[type='submit']"
+          },
+          {
+            "order": 5,
+            "tool": "browser_extract",
+            "description": "Extract participant program coverage (JKK, JKM, JHT, JP).",
+            "selector": ".tk-coverage-card"
+          }
+        ],
+        "output_fields": ["nik", "membership_status", "programs"]
+      },
+      {
+        "name": "prepare_mutasi_draft",
+        "summary": "Stage employee onboarding/mutation draft without finalization.",
+        "target_path": "/mutasi/tambah-tk",
+        "risk_level": "draft_write",
+        "requires_confirmation": true,
+        "human_checkpoint_reason": "HR officer must verify salary & start date before final upload.",
+        "params": [
+          {
+            "name": "nik",
+            "param_type": "nik",
+            "description": "16-digit employee NIK.",
+            "required": true,
+            "sensitive": true,
+            "example": "3174011508950002"
+          },
+          {
+            "name": "salary_idr",
+            "param_type": "idr_amount",
+            "description": "Monthly reported wage in IDR.",
+            "required": true,
+            "example": "7500000"
+          }
+        ],
+        "steps": [
+          {
+            "order": 1,
+            "tool": "browser_navigate",
+            "description": "Open TK mutation draft form.",
+            "wait_for": "form#mutasi-tk"
+          },
+          {
+            "order": 2,
+            "tool": "browser_checkpoint",
+            "description": "Pause for manual HR login if session expired.",
+            "human_checkpoint": true
+          },
+          {
+            "order": 3,
+            "tool": "browser_fill",
+            "description": "Fill employee NIK input.",
+            "selector": "input[name='nik']",
+            "value_template": "{nik}"
+          },
+          {
+            "order": 4,
+            "tool": "browser_fill",
+            "description": "Fill reported monthly wage input in IDR.",
+            "selector": "input[name='upahDilaporkan']",
+            "value_template": "{salary_idr}"
+          },
+          {
+            "order": 5,
+            "tool": "browser_checkpoint",
+            "description": "Pause for HR review before pressing Finalize.",
+            "human_checkpoint": true
+          }
+        ],
+        "output_fields": ["draft_staged", "nik", "salary_idr"]
+      }
+    ]
+  },
+  {
+    "adapter_id": "oss-rba",
+    "name": "OSS RBA Licensing Portal",
+    "portal_name": "Online Single Submission Risk-Based Approach (oss.go.id)",
+    "category": "licensing",
+    "version": "2.0.0",
+    "base_url": "https://oss.go.id",
+    "allowed_domains": ["*.oss.go.id"],
+    "auth_mode": "manual_login_handoff",
+    "rate_limit_rpm": 10,
+    "description": "Read-only licensing status lookup for 13-digit NIB and 5-digit KBLI risk classifications on Indonesia's OSS RBA portal.",
+    "notes": [
+      "Authenticated portal DOM selectors are starter templates subject to live portal UI updates."
+    ],
+    "actions": [
+      {
+        "name": "lookup_nib_summary",
+        "summary": "Inspect NIB registration status and associated KBLI list.",
+        "target_path": "/dashboard/nib",
+        "risk_level": "read_only",
+        "requires_confirmation": false,
+        "params": [
+          {
+            "name": "nib",
+            "param_type": "nib",
+            "description": "13-digit Nomor Induk Berusaha.",
+            "required": true,
+            "sensitive": true,
+            "example": "1234567890123"
+          }
+        ],
+        "steps": [
+          {
+            "order": 1,
+            "tool": "browser_navigate",
+            "description": "Navigate to OSS RBA NIB dashboard.",
+            "wait_for": "[data-testid='nib-summary']"
+          },
+          {
+            "order": 2,
+            "tool": "browser_checkpoint",
+            "description": "Handoff to human if OSS login/CAPTCHA is required.",
+            "human_checkpoint": true
+          },
+          {
+            "order": 3,
+            "tool": "browser_extract",
+            "description": "Read NIB status, risk tier, and KBLI entries.",
+            "selector": "[data-testid='nib-summary']"
+          }
+        ],
+        "output_fields": ["nib", "company_status", "risk_level", "kbli_codes"]
+      },
+      {
+        "name": "check_kbli_requirements",
+        "summary": "Read public KBLI 2020 risk tier and permit prerequisites.",
+        "target_path": "/informasi/kbli",
+        "risk_level": "read_only",
+        "requires_confirmation": false,
+        "params": [
+          {
+            "name": "kbli",
+            "param_type": "kbli",
+            "description": "5-digit KBLI code.",
+            "required": true,
+            "example": "62019"
+          }
+        ],
+        "steps": [
+          {
+            "order": 1,
+            "tool": "browser_navigate",
+            "description": "Open OSS KBLI reference explorer.",
+            "wait_for": "input[name='kbliSearch']"
+          },
+          {
+            "order": 2,
+            "tool": "browser_fill",
+            "description": "Filter by 5-digit KBLI code.",
+            "selector": "input[name='kbliSearch']",
+            "value_template": "{kbli}"
+          },
+          {
+            "order": 3,
+            "tool": "browser_extract",
+            "description": "Extract risk level (Rendah/Menengah/Tinggi) and required permits.",
+            "selector": ".kbli-detail-panel"
+          }
+        ],
+        "output_fields": ["kbli", "title", "risk_tier", "required_permits"]
+      }
+    ]
+  },
+  {
+    "adapter_id": "lpse-spse",
+    "name": "LPSE / SPSE E-Procurement",
+    "portal_name": "Sistem Pengadaan Secara Elektronik (LKPP)",
+    "category": "procurement",
+    "version": "2.0.0",
+    "base_url": "https://lpse.lkpp.go.id",
+    "allowed_domains": ["*.lkpp.go.id", "*.lpse.go.id"],
+    "auth_mode": "public_portal",
+    "rate_limit_rpm": 20,
+    "description": "Public procurement monitor for searching open government tenders and inspecting SPSE tender schedules and HPS ceilings.",
+    "notes": [
+      "Supports live public read-only HTML fetching via `id-opencli fetch lpse-spse search_tenders`."
+    ],
+    "actions": [
+      {
+        "name": "search_tenders",
+        "summary": "Search public LPSE tenders by keyword.",
+        "target_path": "/eproc4/lelang",
+        "risk_level": "read_only",
+        "requires_confirmation": false,
+        "params": [
+          {
+            "name": "keyword",
+            "param_type": "text",
+            "description": "Procurement search keyword.",
+            "required": true,
+            "example": "pengembangan aplikasi"
+          }
+        ],
+        "steps": [
+          {
+            "order": 1,
+            "tool": "browser_navigate",
+            "description": "Open SPSE public tender listing.",
+            "wait_for": "table#tbllelang"
+          },
+          {
+            "order": 2,
+            "tool": "browser_fill",
+            "description": "Enter search keyword into DataTables filter.",
+            "selector": "input[type='search']",
+            "value_template": "{keyword}"
+          },
+          {
+            "order": 3,
+            "tool": "browser_wait",
+            "description": "Wait for filtered tender rows to refresh.",
+            "wait_for": "table#tbllelang tbody tr"
+          },
+          {
+            "order": 4,
+            "tool": "browser_extract",
+            "description": "Extract tender IDs, agency names, HPS, and stage.",
+            "selector": "table#tbllelang tbody tr"
+          }
+        ],
+        "output_fields": ["tender_id", "title", "agency", "hps_idr", "stage"]
+      },
+      {
+        "name": "inspect_tender_jadwal",
+        "summary": "Inspect schedule milestones for a specific tender ID.",
+        "target_path": "/eproc4/evaluasi/jadwal",
+        "risk_level": "read_only",
+        "requires_confirmation": false,
+        "params": [
+          {
+            "name": "tender_id",
+            "param_type": "identifier",
+            "description": "SPSE numeric or alphanumeric tender ID.",
+            "required": true,
+            "example": "4821903"
+          }
+        ],
+        "steps": [
+          {
+            "order": 1,
+            "tool": "browser_navigate",
+            "description": "Navigate to tender schedule page.",
+            "wait_for": "table.jadwal-lelang"
+          },
+          {
+            "order": 2,
+            "tool": "browser_extract",
+            "description": "Read announcement, aanwijzing, and bid deadline timestamps.",
+            "selector": "table.jadwal-lelang tbody tr"
+          }
+        ],
+        "output_fields": ["tender_id", "milestones"]
+      }
+    ]
+  },
+  {
+    "adapter_id": "bi-kurs",
+    "name": "Bank Indonesia Kurs Transaksi",
+    "portal_name": "Bank Indonesia (bi.go.id)",
+    "category": "banking",
+    "version": "2.0.0",
+    "base_url": "https://www.bi.go.id",
+    "allowed_domains": ["*.bi.go.id"],
+    "auth_mode": "public_portal",
+    "rate_limit_rpm": 30,
+    "description": "Read-only adapter for official Bank Indonesia Kurs Transaksi (kurs jual/kurs beli) used in Indonesian tax invoicing and accounting reconciliation.",
+    "notes": [
+      "Supports live public read-only HTML fetching via `id-opencli fetch bi-kurs get_exchange_rate`."
+    ],
+    "actions": [
+      {
+        "name": "get_exchange_rate",
+        "summary": "Retrieve Bank Indonesia kurs jual and kurs beli for a currency and date.",
+        "target_path": "/id/statistik/informasi-kurs/transaksi-bi/default.aspx",
+        "risk_level": "read_only",
+        "requires_confirmation": false,
+        "params": [
+          {
+            "name": "currency",
+            "param_type": "currency",
+            "description": "3-letter ISO currency code (e.g., USD, SGD, JPY).",
+            "required": true,
+            "example": "USD"
+          },
+          {
+            "name": "date",
+            "param_type": "date",
+            "description": "Reference date in YYYY-MM-DD format.",
+            "required": true,
+            "example": "2026-12-16"
+          }
+        ],
+        "steps": [
+          {
+            "order": 1,
+            "tool": "browser_navigate",
+            "description": "Open BI Kurs Transaksi reference table.",
+            "wait_for": "table.kurs-transaksi"
+          },
+          {
+            "order": 2,
+            "tool": "browser_extract",
+            "description": "Extract kurs jual, kurs beli, and kurs tengah IDR values.",
+            "selector": "table.kurs-transaksi tbody tr"
+          }
+        ],
+        "output_fields": ["currency", "date", "kurs_beli_idr", "kurs_jual_idr", "kurs_tengah_idr"]
+      }
+    ]
+  },
+  {
+    "adapter_id": "shopee-seller-id",
+    "name": "Shopee Seller Centre Indonesia",
+    "portal_name": "Shopee Seller Centre (seller.shopee.co.id)",
+    "category": "ecommerce",
+    "version": "2.0.0",
+    "base_url": "https://seller.shopee.co.id",
+    "allowed_domains": ["seller.shopee.co.id", "*.shopee.co.id"],
+    "auth_mode": "session_cookie",
+    "rate_limit_rpm": 15,
+    "description": "Read-only operations adapter for Indonesian Shopee stores: check pending shipment SLAs and export monthly payout reconciliation summaries.",
+    "notes": [
+      "Authenticated portal DOM selectors are starter templates subject to live portal UI updates."
+    ],
+    "actions": [
+      {
+        "name": "list_pending_orders",
+        "summary": "Read unshipped orders and shipment cutoff deadlines.",
+        "target_path": "/portal/sale/order?type=toship",
+        "risk_level": "read_only",
+        "requires_confirmation": false,
+        "params": [
+          {
+            "name": "shop_id",
+            "param_type": "identifier",
+            "description": "Shopee store identifier.",
+            "required": true,
+            "example": "id-store-9912"
+          }
+        ],
+        "steps": [
+          {
+            "order": 1,
+            "tool": "browser_navigate",
+            "description": "Open Shopee 'Perlu Dikirim' orders tab.",
+            "wait_for": "[data-testid='order-list']"
+          },
+          {
+            "order": 2,
+            "tool": "browser_checkpoint",
+            "description": "Pause if seller OTP/QR login is requested.",
+            "human_checkpoint": true
+          },
+          {
+            "order": 3,
+            "tool": "browser_extract",
+            "description": "Extract order SN, SKU count, and ship-by SLA.",
+            "selector": "[data-testid='order-list'] .order-item"
+          }
+        ],
+        "output_fields": ["shop_id", "pending_count", "urgent_sla_count", "orders"]
+      },
+      {
+        "name": "export_settlement_report",
+        "summary": "Read monthly Penghasilan Saya settlement summary.",
+        "target_path": "/portal/finance/income/overview",
+        "risk_level": "read_only",
+        "requires_confirmation": false,
+        "params": [
+          {
+            "name": "period",
+            "param_type": "period",
+            "description": "Settlement month (YYYY-MM).",
+            "required": true,
+            "example": "2026-11"
+          }
+        ],
+        "steps": [
+          {
+            "order": 1,
+            "tool": "browser_navigate",
+            "description": "Open Penghasilan Saya overview.",
+            "wait_for": ".income-summary-card"
+          },
+          {
+            "order": 2,
+            "tool": "browser_checkpoint",
+            "description": "Pause if seller OTP/QR login is requested.",
+            "human_checkpoint": true
+          },
+          {
+            "order": 3,
+            "tool": "browser_extract",
+            "description": "Read released payout total and admin fee deductions.",
+            "selector": ".income-summary-card"
+          }
+        ],
+        "output_fields": ["period", "gross_sales_idr", "admin_fees_idr", "net_payout_idr"]
+      }
+    ]
+  },
+  {
+    "adapter_id": "tokopedia-seller",
+    "name": "Tokopedia Seller Dashboard",
+    "portal_name": "Tokopedia Seller (seller.tokopedia.com)",
+    "category": "ecommerce",
+    "version": "2.0.0",
+    "base_url": "https://seller.tokopedia.com",
+    "allowed_domains": ["seller.tokopedia.com", "*.tokopedia.com"],
+    "auth_mode": "session_cookie",
+    "rate_limit_rpm": 15,
+    "description": "Read-only Tokopedia Seller dashboard adapter for monitoring store health score, new order queue, and chat response SLA.",
+    "notes": [
+      "Authenticated portal DOM selectors are starter templates subject to live portal UI updates."
+    ],
+    "actions": [
+      {
+        "name": "list_store_metrics",
+        "summary": "Extract Tokopedia Seller operational metrics and pending orders.",
+        "target_path": "/home",
+        "risk_level": "read_only",
+        "requires_confirmation": false,
+        "params": [
+          {
+            "name": "shop_slug",
+            "param_type": "identifier",
+            "description": "Tokopedia shop slug or ID.",
+            "required": true,
+            "example": "toko-nusantara-jaya"
+          }
+        ],
+        "steps": [
+          {
+            "order": 1,
+            "tool": "browser_navigate",
+            "description": "Open Tokopedia Seller home dashboard.",
+            "wait_for": "[data-testid='seller-kpi-grid']"
+          },
+          {
+            "order": 2,
+            "tool": "browser_checkpoint",
+            "description": "Pause if seller OTP login is required.",
+            "human_checkpoint": true
+          },
+          {
+            "order": 3,
+            "tool": "browser_extract",
+            "description": "Extract new orders, shop score, and chat SLA percentage.",
+            "selector": "[data-testid='seller-kpi-grid']"
+          }
+        ],
+        "output_fields": ["shop_slug", "new_orders", "shop_score", "chat_sla_pct"]
+      }
+    ]
+  },
+  {
+    "adapter_id": "accurate-online",
+    "name": "Accurate Online & Local Finance Dashboard",
+    "portal_name": "Accurate Online / Local ERP Proxy",
+    "category": "accounting",
+    "version": "2.0.0",
+    "base_url": "https://account.accurate.id",
+    "allowed_domains": ["*.accurate.id", "localhost", "127.0.0.1"],
+    "auth_mode": "oauth_pkce",
+    "rate_limit_rpm": 20,
+    "description": "Accounting portal adapter supporting both Accurate Online and local finance dashboards (localhost) with strict confirmation gating on journal mutations.",
+    "notes": [
+      "Authenticated portal DOM selectors are starter templates subject to live portal UI updates."
+    ],
+    "actions": [
+      {
+        "name": "fetch_trial_balance",
+        "summary": "Read Neraca Saldo (trial balance) summary for a period.",
+        "target_path": "/reports/trial-balance",
+        "risk_level": "read_only",
+        "requires_confirmation": false,
+        "params": [
+          {
+            "name": "period",
+            "param_type": "period",
+            "description": "Accounting period (YYYY-MM).",
+            "required": true,
+            "example": "2026-11"
+          }
+        ],
+        "steps": [
+          {
+            "order": 1,
+            "tool": "browser_navigate",
+            "description": "Open Neraca Saldo report view.",
+            "wait_for": "table#trial-balance"
+          },
+          {
+            "order": 2,
+            "tool": "browser_extract",
+            "description": "Extract debit/credit totals and balance status.",
+            "selector": "table#trial-balance"
+          }
+        ],
+        "output_fields": ["period", "total_debit_idr", "total_credit_idr", "balanced"]
+      },
+      {
+        "name": "stage_journal_voucher",
+        "summary": "Stage a journal voucher entry (requires explicit --confirm).",
+        "target_path": "/gl/journal-voucher/new",
+        "risk_level": "sensitive_mutation",
+        "requires_confirmation": true,
+        "human_checkpoint_reason": "Finance controller must approve voucher posting.",
+        "params": [
+          {
+            "name": "date",
+            "param_type": "date",
+            "description": "Posting date (YYYY-MM-DD).",
+            "required": true,
+            "example": "2026-12-16"
+          },
+          {
+            "name": "amount_idr",
+            "param_type": "idr_amount",
+            "description": "Voucher amount in IDR.",
+            "required": true,
+            "example": "1500000"
+          },
+          {
+            "name": "memo",
+            "param_type": "text",
+            "description": "Journal memo description.",
+            "required": true,
+            "example": "Akrual biaya BPJS Desember"
+          }
+        ],
+        "steps": [
+          {
+            "order": 1,
+            "tool": "browser_navigate",
+            "description": "Open Journal Voucher creation page.",
+            "wait_for": "form#journal-voucher"
+          },
+          {
+            "order": 2,
+            "tool": "browser_fill",
+            "description": "Fill voucher posting date.",
+            "selector": "input[name='transDate']",
+            "value_template": "{date}"
+          },
+          {
+            "order": 3,
+            "tool": "browser_fill",
+            "description": "Fill voucher nominal amount in IDR.",
+            "selector": "input[name='amount']",
+            "value_template": "{amount_idr}"
+          },
+          {
+            "order": 4,
+            "tool": "browser_fill",
+            "description": "Fill journal memo description.",
+            "selector": "textarea[name='description']",
+            "value_template": "{memo}"
+          },
+          {
+            "order": 5,
+            "tool": "browser_checkpoint",
+            "description": "Require finance controller approval before Save & Post.",
+            "human_checkpoint": true
+          }
+        ],
+        "output_fields": ["voucher_staged", "date", "amount_idr"]
+      }
+    ]
+  }
+]

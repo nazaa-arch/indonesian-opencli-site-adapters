@@ -24,7 +24,7 @@ _JSON_SCHEMA_TYPE = {
 def export_opencli_manifest(adapter: AdapterSpec) -> dict[str, Any]:
     """Export an AdapterSpec into an OpenCLI-compatible declarative manifest."""
     return {
-        "$schema": "https://opencli.dev/schemas/site-adapter-v1.json",
+        "$schema": "https://github.com/nazaa-arch/indonesian-opencli-site-adapters/blob/main/schemas/site-adapter-v1.json",
         "id": adapter.adapter_id,
         "name": adapter.name,
         "portal": adapter.portal_name,

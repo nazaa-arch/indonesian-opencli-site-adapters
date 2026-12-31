@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "indonesian-opencli-site-adapters"
-version = "1.0.0"
-description = "Collection of safe OpenCLI/Browser-MCP site adapters for automating Indonesian business portals and dashboards."
+version = "2.0.0"
+description = "Safe OpenCLI/Browser-MCP site adapters, stdio MCP server, and live public portal fetchers for Indonesian business portals."
 readme = "README.md"
 requires-python = ">=3.10"
 license = {text = "MIT"}
@@ -19,3 +19,6 @@ id-opencli = "indonesian_opencli_adapters.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["indonesian_opencli_adapters*"]
+
+[tool.setuptools.package-data]
+indonesian_opencli_adapters = ["catalog.json"]

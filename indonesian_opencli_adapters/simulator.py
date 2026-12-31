@@ -8,6 +8,7 @@ from typing import Any
 from .models import AdapterSpec, AuditEntry, ExecutionPlan
 from .planner import ExecutionPlanner
 from .redactor import PIIRedactor
+from .storage import AuditLogger
 
 
 class AdapterSimulator:
@@ -17,9 +18,11 @@ class AdapterSimulator:
         self,
         planner: ExecutionPlanner | None = None,
         redactor: PIIRedactor | None = None,
+        audit_logger: AuditLogger | None = None,
     ) -> None:
         self.planner = planner or ExecutionPlanner()
         self.redactor = redactor or PIIRedactor()
+        self.audit_logger = audit_logger
         self.audit_log: list[AuditEntry] = []
 
     def _build_fixture_output(
@@ -149,4 +152,6 @@ class AdapterSimulator:
             output_preview=redacted_output,
         )
         self.audit_log.append(audit)
+        if self.audit_logger is not None:
+            self.audit_logger.append(audit)
         return plan, redacted_output, audit

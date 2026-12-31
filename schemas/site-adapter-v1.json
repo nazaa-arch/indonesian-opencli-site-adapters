@@ -1,0 +1,150 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/nazaa-arch/indonesian-opencli-site-adapters/blob/main/schemas/site-adapter-v1.json",
+  "title": "Indonesian OpenCLI / Browser-MCP Site Adapter v1",
+  "type": "object",
+  "required": [
+    "adapter_id",
+    "name",
+    "portal_name",
+    "category",
+    "base_url",
+    "allowed_domains",
+    "auth_mode",
+    "rate_limit_rpm",
+    "description",
+    "actions"
+  ],
+  "properties": {
+    "adapter_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{1,62}$"
+    },
+    "name": { "type": "string", "minLength": 1 },
+    "portal_name": { "type": "string", "minLength": 1 },
+    "category": {
+      "type": "string",
+      "enum": [
+        "tax",
+        "social_security",
+        "licensing",
+        "procurement",
+        "ecommerce",
+        "accounting",
+        "banking"
+      ]
+    },
+    "version": { "type": "string", "default": "2.0.0" },
+    "base_url": { "type": "string", "format": "uri" },
+    "allowed_domains": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "auth_mode": {
+      "type": "string",
+      "enum": [
+        "public_portal",
+        "manual_login_handoff",
+        "session_cookie",
+        "oauth_pkce"
+      ]
+    },
+    "rate_limit_rpm": { "type": "integer", "minimum": 1 },
+    "description": { "type": "string", "minLength": 1 },
+    "notes": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "actions": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["name", "summary", "target_path", "risk_level"],
+        "properties": {
+          "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{1,63}$" },
+          "summary": { "type": "string", "minLength": 1 },
+          "target_path": { "type": "string", "minLength": 1 },
+          "risk_level": {
+            "type": "string",
+            "enum": [
+              "read_only",
+              "draft_write",
+              "sensitive_mutation",
+              "blocked_human_only"
+            ]
+          },
+          "requires_confirmation": { "type": "boolean", "default": false },
+          "human_checkpoint_reason": { "type": "string" },
+          "params": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["name", "param_type", "description"],
+              "properties": {
+                "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+                "param_type": {
+                  "type": "string",
+                  "enum": [
+                    "npwp",
+                    "nik",
+                    "nib",
+                    "kbli",
+                    "period",
+                    "date",
+                    "billing_code",
+                    "idr_amount",
+                    "currency",
+                    "text",
+                    "identifier"
+                  ]
+                },
+                "description": { "type": "string" },
+                "required": { "type": "boolean", "default": true },
+                "default": { "type": ["string", "null"] },
+                "sensitive": { "type": "boolean", "default": false },
+                "example": { "type": "string" }
+              },
+              "additionalProperties": false
+            }
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["order", "tool", "description"],
+              "properties": {
+                "order": { "type": "integer", "minimum": 1 },
+                "tool": {
+                  "type": "string",
+                  "enum": [
+                    "browser_navigate",
+                    "browser_checkpoint",
+                    "browser_fill",
+                    "browser_click",
+                    "browser_select",
+                    "browser_wait",
+                    "browser_extract"
+                  ]
+                },
+                "description": { "type": "string" },
+                "selector": { "type": "string" },
+                "value_template": { "type": "string" },
+                "wait_for": { "type": "string" },
+                "human_checkpoint": { "type": "boolean", "default": false }
+              },
+              "additionalProperties": false
+            }
+          },
+          "output_fields": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

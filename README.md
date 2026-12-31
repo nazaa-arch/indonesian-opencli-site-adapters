@@ -1,93 +1,57 @@
-# Indonesian OpenCLI & Browser-MCP Site Adapters
+# Indonesian OpenCLI & Browser-MCP Site Adapters (`v2.0.0`)
 
-[![CI](https://github.com/nazaa-arch/indonesian-opencli-site-adapters/actions/workflows/ci.yml/badge.svg)](https://github.com/nazaa-arch/indonesian-opencli-site-adapters/actions/workflows/ci.yml) ![Update](https://img.shields.io/badge/label-update%20%7C%202026--12--19-2ea44f) ![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)
+[![CI](https://github.com/nazaa-arch/indonesian-opencli-site-adapters/actions/workflows/ci.yml/badge.svg)](https://github.com/nazaa-arch/indonesian-opencli-site-adapters/actions/workflows/ci.yml) ![Version](https://img.shields.io/badge/version-2.0.0-2ea44f) ![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)
 
-A collection of **safe, policy-gated OpenCLI and Browser-MCP site adapters** for automating Indonesian business portals and local dashboards — inspired by [`jackwener/OpenCLI`](https://github.com/trending) and designed with strict human-in-the-loop checkpoints, Indonesian PII redaction, domain allowlisting, and rate limiting.
-
----
-
-## Purpose
-
-Indonesian businesses routinely interact with fragmented web portals for tax, payroll/social security, licensing, procurement, e-commerce operations, and accounting. Automating these portals blindly with raw browser scripts creates serious risks: accidental tax/financial submissions, leaked NIK/NPWP numbers in logs, or attempts to bypass OTP/CAPTCHA/e-Sign gates.
-
-`indonesian-opencli-site-adapters` solves this by providing:
-- **Declarative, read-first site adapters** for core Indonesian business portals and local ERP dashboards.
-- **Explicit risk classification** (`read_only`, `draft_write`, `sensitive_mutation`, `blocked_human_only`).
-- **Automatic Indonesian PII & credential redaction** (`NIK`, `NPWP`, `NIB`, `Kode Billing`, `+62/08` phone numbers, emails, `Bearer` tokens, and `Cookie` headers).
-- **Dual-runtime output** supporting both **OpenCLI** command plans/manifests and **Browser-MCP** tool-call sequences, plus a **TypeScript / Next.js** interactive catalog & planner UI.
+A collection of **safe, policy-gated OpenCLI and Browser-MCP site adapters**, a **zero-dependency stdio MCP server**, and **live read-only public portal fetchers** for Indonesian business portals and local dashboards — built with zero-PII plan bindings, strict Indonesian identifier validation, persistent SQLite rate limiting, and SHA-256 hash-chained audit logging.
 
 ---
 
-## Key Features
+## What Changed in `v2.0.0`
 
-- **8 Built-In Indonesian Portal Adapters (+ Custom JSON Loader):**
-  - `djp-coretax` — DJP Coretax / Pajak Online (e-Billing inquiry, SPT status, e-Billing draft staging; e-Sign submission explicitly `blocked_human_only`)
-  - `bpjs-sipp` — BPJS Ketenagakerjaan SIPP Online (monthly iuran summary, NIK eligibility check, TK mutation draft)
-  - `oss-rba` — OSS RBA Licensing Portal (`oss.go.id` NIB lookup & 5-digit KBLI risk tier inspection)
-  - `lpse-spse` — LPSE / SPSE LKPP E-Procurement (public tender search & schedule inspection)
-  - `bi-kurs` — Bank Indonesia Kurs Transaksi (official `kurs jual` / `kurs beli` lookup)
-  - `shopee-seller-id` — Shopee Seller Centre Indonesia (pending orders SLA & settlement summary)
-  - `tokopedia-seller` — Tokopedia Seller Dashboard (store KPIs & order queue)
-  - `accurate-online` — Accurate Online & Local Finance Dashboard (trial balance & confirmation-gated journal voucher staging)
-  - Plus sample declarative JSON adapter in [`adapters/local-koperasi-dashboard.json`](adapters/local-koperasi-dashboard.json)
-- **Zero-Dependency Python Standard Library Core:** Runs out of the box on Python 3.10+ with zero `pip install` requirements.
-- **Indonesian Format Validators:** Validates 15/16-digit NPWP, 16-digit NIK, 13-digit NIB, 5-digit KBLI, 15-digit Kode Billing, `YYYY-MM` reporting periods, `YYYY-MM-DD` dates, and positive IDR amounts.
-- **Safety Policy Engine:** Enforces HTTPS (allowing HTTP strictly for `localhost` / `127.0.0.1` dashboards), domain allowlists (`*.pajak.go.id`, `*.bpjsketenagakerjaan.go.id`, etc.), per-adapter sliding-window RPM rate limits, `--confirm` gates, and `PAUSE_FOR_HUMAN` checkpoints for login/OTP/CAPTCHA.
-- **Offline Dry-Run Simulator & Redacted Audit Trail:** Test workflows deterministically without hitting live government or marketplace portals.
-- **TypeScript / Next.js Starter UI:** Mirrors the core types, validators, PII redactor, and plan compiler in `src/lib/` and renders an accessible catalog & safe plan preview dashboard in `src/app/page.tsx`.
+- **Zero-PII-leakage execution plans:** Sensitive parameters (`npwp`, `nik`, `nib`, `billing_code`) are never rendered raw into `ExecutionPlan.commands` (Python or TypeScript); commands emit `${SENSITIVE:<param_name>}` runtime bindings with `"sensitive_binding": true`.
+- **Single source of truth catalog:** Both Python and Next.js/TypeScript now load all **8 adapters & 14 actions** directly from [`indonesian_opencli_adapters/catalog.json`](indonesian_opencli_adapters/catalog.json), validated against [`schemas/site-adapter-v1.json`](schemas/site-adapter-v1.json).
+- **Real stdio MCP server (`id-opencli mcp-serve`):** JSON-RPC 2.0 server exposing `tools/list` and `tools/call` across all registered adapters plus `id_opencli__redact_pii`.
+- **Live public read-only portal fetchers (`id-opencli fetch`):** Zero-dependency HTML parsers for Bank Indonesia Kurs Transaksi (`bi-kurs`) and LPSE/SPSE public tenders (`lpse-spse`), strictly blocking authenticated or mutating adapters.
+- **Persistent SQLite rate limiter & tamper-evident JSONL audit log:** Cross-process `--rate-limit-db` and SHA-256 hash-chained `--audit-log` (`AuditLogger.verify_chain()`).
+- **Hardened validators & PII redactor (full Python ↔ TypeScript parity):** Rejects negative/decimal/corrupt IDR amounts, invalid calendar dates (`2026-02-31`), repeated-digit or invalid-DOB NIKs; redacts formatted phone numbers (`+62 812-3456-7890`), grouped 16-digit NIK/NPWPs, cookies/tokens/emails while avoiding false-positive redaction of Unix millisecond timestamps.
+- **Expanded step tools & realistic per-field form staging:** Supports `browser_navigate`, `browser_checkpoint`, `browser_fill`, `browser_click`, `browser_select`, `browser_wait`, and `browser_extract`. No `<form>` pipe-joined fill templates remain.
+- **CI covers both Python (3.11–3.13) & Next.js/TypeScript (`npm run typecheck` + `npm run build`).**
 
 ---
 
-## Architecture
+## Built-In Adapter Catalog (8 Portals, 14 Actions)
 
-```
-indonesian-opencli-site-adapters/
-├── indonesian_opencli_adapters/   # Zero-dependency Python stdlib core
-│   ├── models.py                  # AdapterSpec, ActionSpec, RiskLevel, ExecutionPlan, PolicyDecision
-│   ├── validators.py              # NPWP, NIK, NIB, KBLI, Kode Billing, IDR, URL allowlist validators
-│   ├── redactor.py                # Indonesian PII & auth token/cookie redactor
-│   ├── policy.py                  # Sliding-window rate limiter & safety policy gatekeeper
-│   ├── registry.py                # Built-in Indonesian portal catalog & JSON adapter loader
-│   ├── planner.py                 # Compiles safe OpenCLI & Browser-MCP execution plans
-│   ├── exporter.py                # Exports OpenCLI manifests & MCP tool JSON Schemas
-│   ├── simulator.py               # Offline dry-run simulator & redacted AuditEntry logger
-│   └── cli.py                     # CLI entrypoint (`python -m indonesian_opencli_adapters`)
-├── adapters/                      # Custom declarative JSON adapter specs
-│   └── local-koperasi-dashboard.json
-├── src/                           # TypeScript / Next.js starter dashboard UI
-│   ├── lib/
-│   │   ├── types.ts
-│   │   ├── adapters.ts
-│   │   └── safety.ts
-│   └── app/
-│       ├── globals.css
-│       ├── layout.tsx
-│       └── page.tsx
-└── tests/                         # Python unittest suite
-```
+| Adapter ID | Portal | Auth Mode | Actions |
+| --- | --- | --- | --- |
+| `djp-coretax` | DJP Coretax / Pajak Online | `manual_login_handoff` | `check_ebilling_status`, `list_spt_status`, `prepare_ebilling_draft`, `submit_spt_esign` (`blocked_human_only`) |
+| `bpjs-sipp` | BPJS Ketenagakerjaan SIPP Online | `manual_login_handoff` | `fetch_iuran_summary`, `check_tk_eligibility`, `prepare_mutasi_draft` |
+| `oss-rba` | OSS RBA (`oss.go.id`) | `manual_login_handoff` | `lookup_nib_summary`, `check_kbli_requirements` |
+| `lpse-spse` | LPSE / SPSE LKPP | `public_portal` (live fetch) | `search_tenders`, `inspect_tender_jadwal` |
+| `bi-kurs` | Bank Indonesia Kurs Transaksi | `public_portal` (live fetch) | `get_exchange_rate` |
+| `shopee-seller-id` | Shopee Seller Centre ID | `session_cookie` | `list_pending_orders`, `export_settlement_report` |
+| `tokopedia-seller` | Tokopedia Seller Dashboard | `session_cookie` | `list_store_metrics` |
+| `accurate-online` | Accurate Online / Local ERP | `oauth_pkce` | `fetch_trial_balance`, `stage_journal_voucher` |
+
+Plus custom declarative JSON adapter example in [`adapters/local-koperasi-dashboard.json`](adapters/local-koperasi-dashboard.json).
+
+> **Note on authenticated portals:** DOM selectors for login-gated portals (`djp-coretax`, `bpjs-sipp`, `oss-rba`, `shopee-seller-id`, `tokopedia-seller`, `accurate-online`) are starter templates and may require updates when upstream portals change their UI.
 
 ---
 
 ## Installation
 
-### Python CLI & Library (Zero External Dependencies)
-
-Requires Python 3.10+. Clone the repository and run directly:
-
-```bash
-python -m indonesian_opencli_adapters --help
-```
-
-Optional editable install to expose the `id-opencli` console script:
+### Python CLI & MCP Server (Zero External Dependencies)
 
 ```bash
 pip install -e .
+id-opencli --help
 ```
 
-### TypeScript / Next.js Dashboard UI (Optional)
+### TypeScript / Next.js Dashboard UI
 
 ```bash
 npm install
+npm run typecheck
 npm run dev
 ```
 
@@ -95,73 +59,67 @@ npm run dev
 
 ## Usage Examples
 
-### 1. List and Inspect Registered Adapters
+### 1. Validate All Adapters (Internal Schema, Allowlists, Placeholders & Tool Names)
 
 ```bash
-python -m indonesian_opencli_adapters list
-python -m indonesian_opencli_adapters list --category tax --json
-python -m indonesian_opencli_adapters inspect djp-coretax
+id-opencli validate --json
 ```
 
-### 2. Validate All Adapter Policies
+### 2. Compile a Zero-PII Plan (OpenCLI or Browser-MCP)
 
 ```bash
-python -m indonesian_opencli_adapters validate
-```
-
-### 3. Compile a Safe Browser-MCP or OpenCLI Execution Plan
-
-```bash
-# Read-only DJP e-Billing inquiry with automatic NPWP & Kode Billing redaction
-python -m indonesian_opencli_adapters plan djp-coretax check_ebilling_status \
+id-opencli plan djp-coretax check_ebilling_status \
   --param npwp=01.234.567.8-901.000 \
   --param billing_code=021948571234567 \
   --target browser-mcp
 ```
 
-Attempted final SPT submission (`blocked_human_only`) is automatically denied with exit code `2`:
+All sensitive values appear masked in `redacted_params` and bound as `${SENSITIVE:billing_code}` inside `commands`.
+
+### 3. Persistent Rate Limiting & Tamper-Evident Audit Logging
 
 ```bash
-python -m indonesian_opencli_adapters plan djp-coretax submit_spt_esign \
-  --param npwp=0123456789012345 --execute --confirm
+id-opencli --rate-limit-db state/rate_limits.db --audit-log state/audit.jsonl \
+  simulate bpjs-sipp check_tk_eligibility --param nik=3174011508950002 --target browser-mcp
 ```
 
-### 4. Run an Offline Dry-Run Simulation
+### 4. Live Read-Only Fetch on Public Portals
 
 ```bash
-python -m indonesian_opencli_adapters simulate bpjs-sipp check_tk_eligibility \
-  --param nik=3174011508950002 \
-  --target browser-mcp
+id-opencli fetch bi-kurs get_exchange_rate --param currency=USD --param date=2026-12-16
+id-opencli fetch lpse-spse search_tenders --param keyword=aplikasi
 ```
 
-### 5. Load a Custom Local Dashboard JSON Adapter
+### 5. Run the Stdio MCP Server
 
 ```bash
-python -m indonesian_opencli_adapters \
-  --adapter-file adapters/local-koperasi-dashboard.json \
-  simulate local-koperasi-dashboard fetch_daily_cashbook \
-  --param date=2026-12-16
+# Safe dry-run planning + PII redaction only
+id-opencli mcp-serve
+
+# Also allow live=true calls on public read-only portals (bi-kurs, lpse-spse)
+id-opencli mcp-serve --live-public
 ```
 
-### 6. Export OpenCLI Manifest or Browser-MCP Tool Schema
+### 6. Export Manifest or MCP Tool Schemas
 
 ```bash
-python -m indonesian_opencli_adapters export bpjs-sipp --format opencli
-python -m indonesian_opencli_adapters export bpjs-sipp --format mcp
+id-opencli export bpjs-sipp --format opencli
+id-opencli export bpjs-sipp --format mcp
 ```
 
-### 7. Redact Indonesian PII from Logs
+### 7. Redact Indonesian PII from Free Text
 
 ```bash
-python -m indonesian_opencli_adapters redact "NIK 3174011508950002 HP +6281234567890 Bearer tok_abc12345"
+id-opencli redact "NIK 3174 0115 0895 0002 HP +62 812-3456-7890 Bearer tok_abc12345"
 ```
 
 ---
 
-## Running Tests
+## Testing & Verification
 
 ```bash
 python -m unittest discover -s tests -v
+npm run typecheck && npm run build
 ```
 
 ---

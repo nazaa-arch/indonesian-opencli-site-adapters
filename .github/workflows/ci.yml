@@ -3,16 +3,18 @@ name: CI
 on:
   push:
     branches: ["main"]
+    tags: ["v*"]
   pull_request:
     branches: ["main"]
 
 jobs:
-  test:
+  python:
+    name: Python ${{ matrix.python-version }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.13"]
+        python-version: ["3.11", "3.12", "3.13"]
 
     steps:
       - name: Checkout repository
@@ -25,3 +27,32 @@ jobs:
 
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
+
+      - name: Smoke-test CLI commands
+        run: |
+          python -m indonesian_opencli_adapters validate --json
+          python -m indonesian_opencli_adapters plan djp-coretax check_ebilling_status --param npwp=01.234.567.8-901.000 --param billing_code=021948571234567 --target browser-mcp
+          python -m indonesian_opencli_adapters simulate bpjs-sipp check_tk_eligibility --param nik=3174011508950002 --target browser-mcp
+          python -m indonesian_opencli_adapters export bpjs-sipp --format mcp
+
+  web:
+    name: Next.js & TypeScript
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build Next.js UI
+        run: npm run build

@@ -32,6 +32,15 @@ export type ParamType =
   | "text"
   | "identifier";
 
+export type StepTool =
+  | "browser_navigate"
+  | "browser_checkpoint"
+  | "browser_fill"
+  | "browser_click"
+  | "browser_select"
+  | "browser_wait"
+  | "browser_extract";
+
 export interface ParamSpec {
   name: string;
   paramType: ParamType;
@@ -43,7 +52,7 @@ export interface ParamSpec {
 
 export interface StepSpec {
   order: number;
-  tool: "browser_navigate" | "browser_checkpoint" | "browser_fill" | "browser_extract";
+  tool: StepTool;
   description: string;
   selector?: string;
   valueTemplate?: string;
@@ -68,6 +77,7 @@ export interface AdapterSpec {
   name: string;
   portalName: string;
   category: AdapterCategory;
+  version?: string;
   baseUrl: string;
   allowedDomains: string[];
   authMode: AuthMode;

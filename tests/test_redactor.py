@@ -19,6 +19,24 @@ class RedactorTests(unittest.TestCase):
         self.assertNotIn("budi.santoso@example.co.id", redacted)
         self.assertIn("b***@example.co.id", redacted)
 
+    def test_redacts_formatted_phone_and_grouped_16_digits(self) -> None:
+        sample = (
+            "Hubungi +62 812-3456-7890 atau 0812-9876-5432, "
+            "NIK 3174 0115 0895 0002, NIB 1234567890123"
+        )
+        redacted = self.redactor.redact_text(sample)
+        self.assertNotIn("812-3456-7890", redacted)
+        self.assertNotIn("0812-9876-5432", redacted)
+        self.assertNotIn("3174 0115 0895 0002", redacted)
+        self.assertNotIn("1234567890123", redacted)
+
+    def test_preserves_unix_ms_timestamp_while_redacting_labeled_nib(self) -> None:
+        ts_text = "event_ts=1735689600000"
+        self.assertEqual(self.redactor.redact_text(ts_text), ts_text)
+
+        nib_text = "NIB: 1735689600000"
+        self.assertNotIn("1735689600000", self.redactor.redact_text(nib_text))
+
     def test_redacts_tokens_and_cookies(self) -> None:
         sample = "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9abc; Cookie=session_abc12345"
         redacted = self.redactor.redact_text(sample)

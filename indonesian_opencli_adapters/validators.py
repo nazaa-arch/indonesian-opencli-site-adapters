@@ -1,16 +1,48 @@
-"""Validators for Indonesian business identifiers, dates, amounts, and safe URLs."""
+"""Validators for Indonesian business identifiers, dates, amounts, URLs, and adapter specs."""
 
 from __future__ import annotations
 
+import datetime
 import re
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
+
+from .models import AdapterSpec, RiskLevel
 
 _DIGITS_ONLY = re.compile(r"\D+")
 _PERIOD_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
-_DATE_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$")
+_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _KBLI_RE = re.compile(r"^\d{5}$")
 _BILLING_CODE_RE = re.compile(r"^\d{15}$")
 _CURRENCY_RE = re.compile(r"^[A-Z]{3}$")
+_IDR_PREFIX_RE = re.compile(r"^(?:rp\.?|idr)\s*", re.IGNORECASE)
+_IDR_PLAIN_RE = re.compile(r"^\d+$")
+_IDR_GROUPED_DOT_RE = re.compile(r"^\d{1,3}(?:\.\d{3})+$")
+_IDR_GROUPED_COMMA_RE = re.compile(r"^\d{1,3}(?:,\d{3})+$")
+_PLACEHOLDER_RE = re.compile(r"\{([a-zA-Z_][a-zA-Z0-9_]*)\}")
+
+SUPPORTED_PARAM_TYPES: tuple[str, ...] = (
+    "npwp",
+    "nik",
+    "nib",
+    "kbli",
+    "period",
+    "date",
+    "billing_code",
+    "idr_amount",
+    "currency",
+    "text",
+    "identifier",
+)
+
+SUPPORTED_STEP_TOOLS: tuple[str, ...] = (
+    "browser_navigate",
+    "browser_checkpoint",
+    "browser_fill",
+    "browser_click",
+    "browser_select",
+    "browser_wait",
+    "browser_extract",
+)
 
 
 def normalize_digits(value: str) -> str:
@@ -29,12 +61,28 @@ def validate_npwp(value: str) -> tuple[bool, str]:
 
 
 def validate_nik(value: str) -> tuple[bool, str]:
-    """Validate a 16-digit Indonesian NIK (Nomor Induk Kependudukan)."""
+    """Validate a 16-digit Indonesian NIK including province prefix and birth date DDMMYY."""
     digits = normalize_digits(value)
     if len(digits) != 16:
         return False, "NIK must contain exactly 16 digits."
+    if len(set(digits)) == 1:
+        return False, "NIK cannot consist of a single repeated digit."
     if digits[:2] == "00":
         return False, "NIK province prefix cannot be 00."
+
+    day = int(digits[6:8])
+    month = int(digits[8:10])
+    # Female NIK encodes birth day as DD + 40 (41..71)
+    if 41 <= day <= 71:
+        day -= 40
+    if not (1 <= month <= 12):
+        return False, "NIK embedded birth month (digits 9-10) must be 01..12."
+    try:
+        # Use leap year 2000 so Feb 29 birth dates remain valid
+        datetime.date(2000, month, day)
+    except ValueError:
+        return False, "NIK embedded birth day (digits 7-8) is invalid for the encoded month."
+
     return True, digits
 
 
@@ -43,6 +91,8 @@ def validate_nib(value: str) -> tuple[bool, str]:
     digits = normalize_digits(value)
     if len(digits) != 13:
         return False, "NIB must contain exactly 13 digits."
+    if len(set(digits)) == 1:
+        return False, "NIB cannot consist of a single repeated digit."
     return True, digits
 
 
@@ -63,10 +113,14 @@ def validate_period(value: str) -> tuple[bool, str]:
 
 
 def validate_iso_date(value: str) -> tuple[bool, str]:
-    """Validate a calendar date in YYYY-MM-DD format."""
+    """Validate a real calendar date in YYYY-MM-DD format."""
     cleaned = value.strip()
     if not _DATE_RE.match(cleaned):
         return False, "Date must use YYYY-MM-DD format (e.g., 2026-12-01)."
+    try:
+        datetime.date.fromisoformat(cleaned)
+    except ValueError:
+        return False, f"Date '{cleaned}' is not a valid calendar date."
     return True, cleaned
 
 
@@ -79,10 +133,27 @@ def validate_billing_code(value: str) -> tuple[bool, str]:
 
 
 def validate_positive_idr(value: str) -> tuple[bool, str]:
-    """Validate a positive Indonesian Rupiah integer amount."""
-    digits = normalize_digits(value)
-    if not digits:
+    """Validate a positive whole-number Indonesian Rupiah amount.
+
+    Accepts plain integers ('2500000') or properly grouped thousands
+    ('Rp 2.500.000', 'IDR 2,500,000'). Rejects negative values, decimals,
+    and arbitrary non-numeric characters.
+    """
+    cleaned = _IDR_PREFIX_RE.sub("", value.strip()).strip()
+    if not cleaned:
         return False, "Amount must be a positive integer in IDR."
+    if "-" in cleaned or cleaned.startswith("+"):
+        return False, "Amount must be a positive integer without sign."
+
+    if _IDR_PLAIN_RE.match(cleaned):
+        digits = cleaned
+    elif _IDR_GROUPED_DOT_RE.match(cleaned):
+        digits = cleaned.replace(".", "")
+    elif _IDR_GROUPED_COMMA_RE.match(cleaned):
+        digits = cleaned.replace(",", "")
+    else:
+        return False, "Amount must be a positive whole-number IDR integer (no decimals or extra text)."
+
     amount = int(digits)
     if amount <= 0:
         return False, "Amount must be greater than zero."
@@ -160,3 +231,61 @@ def validate_param_value(param_type: str, value: str) -> tuple[bool, str]:
         return True, cleaned
 
     return False, f"Unsupported parameter type '{param_type}'."
+
+
+def validate_adapter_spec(adapter: AdapterSpec) -> list[str]:
+    """Validate internal safety and structural consistency of an AdapterSpec."""
+    issues: list[str] = []
+    ok, msg = validate_safe_url(adapter.base_url, adapter.allowed_domains)
+    if not ok:
+        issues.append(f"{adapter.adapter_id}: base_url invalid — {msg}")
+    if adapter.rate_limit_rpm <= 0:
+        issues.append(f"{adapter.adapter_id}: rate_limit_rpm must be > 0")
+    if not adapter.actions:
+        issues.append(f"{adapter.adapter_id}: adapter defines zero actions")
+
+    base = adapter.base_url.rstrip("/") + "/"
+    seen_actions: set[str] = set()
+    for action in adapter.actions:
+        prefix = f"{adapter.adapter_id}.{action.name}"
+        if action.name in seen_actions:
+            issues.append(f"{prefix}: duplicate action name")
+        seen_actions.add(action.name)
+
+        resolved_url = urljoin(base, action.target_path.lstrip("/"))
+        url_ok, url_msg = validate_safe_url(resolved_url, adapter.allowed_domains)
+        if not url_ok:
+            issues.append(f"{prefix}: target_path resolves outside allowlist — {url_msg}")
+
+        if action.risk_level in (RiskLevel.DRAFT_WRITE, RiskLevel.SENSITIVE_MUTATION):
+            if not action.requires_confirmation:
+                issues.append(f"{prefix}: mutating action must set requires_confirmation=True")
+
+        if action.risk_level == RiskLevel.BLOCKED_HUMAN_ONLY and action.steps:
+            issues.append(f"{prefix}: blocked_human_only action must not define executable steps")
+
+        declared_params: set[str] = set()
+        for param in action.params:
+            if param.name in declared_params:
+                issues.append(f"{prefix}: duplicate parameter '{param.name}'")
+            declared_params.add(param.name)
+            if param.param_type not in SUPPORTED_PARAM_TYPES:
+                issues.append(f"{prefix}: unsupported param_type '{param.param_type}' on '{param.name}'")
+
+        prev_order = 0
+        for step in action.steps:
+            if step.order <= prev_order:
+                issues.append(
+                    f"{prefix}: step order {step.order} must be strictly greater than {prev_order}"
+                )
+            prev_order = step.order
+            if step.tool not in SUPPORTED_STEP_TOOLS:
+                issues.append(f"{prefix}: unsupported step tool '{step.tool}' at order {step.order}")
+            if step.value_template:
+                for placeholder in _PLACEHOLDER_RE.findall(step.value_template):
+                    if placeholder not in declared_params:
+                        issues.append(
+                            f"{prefix}: step {step.order} references undeclared param '{{{placeholder}}}'"
+                        )
+
+    return issues

@@ -5,15 +5,18 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from pathlib import Path
 from typing import Sequence
 
 from .exporter import export_mcp_tools, export_opencli_manifest
+from .live_fetcher import LivePublicPortalFetcher
+from .mcp_server import AdapterMCPServer
 from .planner import ExecutionPlanner, ParameterValidationError
+from .policy import RateLimiter, SafetyPolicyEngine
 from .redactor import PIIRedactor
 from .registry import AdapterRegistry, get_default_registry
 from .simulator import AdapterSimulator
-from .validators import validate_safe_url
+from .storage import AuditLogger, PersistentRateLimiter
+from .validators import validate_adapter_spec
 
 
 def _parse_kv_params(pairs: list[str]) -> dict[str, str]:
@@ -36,6 +39,16 @@ def _load_registry(extra_files: list[str] | None = None) -> AdapterRegistry:
     return registry
 
 
+def _build_runtime(
+    rate_limit_db: str | None,
+    audit_log_path: str | None,
+) -> tuple[SafetyPolicyEngine, AuditLogger | None]:
+    limiter = PersistentRateLimiter(rate_limit_db) if rate_limit_db else RateLimiter()
+    policy = SafetyPolicyEngine(rate_limiter=limiter)  # type: ignore[arg-type]
+    audit_logger = AuditLogger(audit_log_path) if audit_log_path else None
+    return policy, audit_logger
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="id-opencli",
@@ -46,6 +59,16 @@ def build_parser() -> argparse.ArgumentParser:
         action="append",
         default=[],
         help="Optional path to custom declarative adapter JSON file.",
+    )
+    parser.add_argument(
+        "--rate-limit-db",
+        default=None,
+        help="Optional SQLite path for persistent cross-process rate limiting.",
+    )
+    parser.add_argument(
+        "--audit-log",
+        default=None,
+        help="Optional JSONL path for tamper-evident SHA-256 hash-chained audit logging.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -82,6 +105,21 @@ def build_parser() -> argparse.ArgumentParser:
     p_sim.add_argument("--target", choices=("opencli", "browser-mcp"), default="opencli")
     p_sim.add_argument("--confirm", action="store_true", help="Explicitly confirm write/mutation.")
 
+    p_fetch = sub.add_parser(
+        "fetch",
+        help="Fetch live read-only data from a public Indonesian portal (e.g., bi-kurs, lpse-spse).",
+    )
+    p_fetch.add_argument("adapter_id", help="Public adapter ID.")
+    p_fetch.add_argument("action", help="Read-only action name.")
+    p_fetch.add_argument("--param", action="append", default=[], help="Action parameter KEY=VALUE.")
+
+    p_mcp = sub.add_parser("mcp-serve", help="Run JSON-RPC 2.0 stdio MCP server.")
+    p_mcp.add_argument(
+        "--live-public",
+        action="store_true",
+        help="Allow live=true calls on public read-only portal adapters.",
+    )
+
     p_export = sub.add_parser("export", help="Export adapter as OpenCLI manifest or MCP tools JSON.")
     p_export.add_argument("adapter_id", help="Adapter ID.")
     p_export.add_argument(
@@ -106,6 +144,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     try:
         registry = _load_registry(args.adapter_file)
+        policy, audit_logger = _build_runtime(args.rate_limit_db, args.audit_log)
 
         if args.command == "list":
             adapters = registry.list_adapters(category=args.category, risk_level=args.risk)
@@ -139,7 +178,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "plan":
             adapter = registry.get(args.adapter_id)
             params = _parse_kv_params(args.param)
-            planner = ExecutionPlanner()
+            planner = ExecutionPlanner(policy_engine=policy)
             plan = planner.build_plan(
                 adapter,
                 args.action,
@@ -154,7 +193,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "simulate":
             adapter = registry.get(args.adapter_id)
             params = _parse_kv_params(args.param)
-            simulator = AdapterSimulator()
+            planner = ExecutionPlanner(policy_engine=policy)
+            simulator = AdapterSimulator(planner=planner, audit_logger=audit_logger)
             plan, output, audit = simulator.simulate(
                 adapter,
                 args.action,
@@ -171,6 +211,29 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(json.dumps(payload, indent=2))
             return 0 if plan.policy.allowed else 2
 
+        if args.command == "fetch":
+            adapter = registry.get(args.adapter_id)
+            params = _parse_kv_params(args.param)
+            planner = ExecutionPlanner(policy_engine=policy)
+            fetcher = LivePublicPortalFetcher(
+                policy_engine=policy,
+                planner=planner,
+                audit_logger=audit_logger,
+            )
+            result, audit = fetcher.fetch(adapter, args.action, params)
+            print(json.dumps({"result": result, "audit": audit.to_dict()}, indent=2))
+            return 0 if result.get("fetched") else 2
+
+        if args.command == "mcp-serve":
+            server = AdapterMCPServer(
+                registry,
+                policy_engine=policy,
+                audit_logger=audit_logger,
+                allow_live_public=args.live_public,
+            )
+            server.serve_stdio()
+            return 0
+
         if args.command == "export":
             adapter = registry.get(args.adapter_id)
             doc = (
@@ -185,18 +248,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             issues: list[str] = []
             adapters = registry.list_adapters()
             for adapter in adapters:
-                ok, msg = validate_safe_url(adapter.base_url, adapter.allowed_domains)
-                if not ok:
-                    issues.append(f"{adapter.adapter_id}: {msg}")
-                if adapter.rate_limit_rpm <= 0:
-                    issues.append(f"{adapter.adapter_id}: rate_limit_rpm must be > 0")
-                if not adapter.actions:
-                    issues.append(f"{adapter.adapter_id}: adapter defines zero actions")
-                for action in adapter.actions:
-                    if action.risk_level.value in ("draft_write", "sensitive_mutation") and not action.requires_confirmation:
-                        issues.append(
-                            f"{adapter.adapter_id}.{action.name}: mutating action must set requires_confirmation=True"
-                        )
+                issues.extend(validate_adapter_spec(adapter))
             report = {"valid": len(issues) == 0, "adapter_count": len(adapters), "issues": issues}
             if args.as_json:
                 print(json.dumps(report, indent=2))
@@ -212,7 +264,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(PIIRedactor().redact_text(args.text))
             return 0
 
-    except (KeyError, ValueError, ParameterValidationError, FileNotFoundError) as exc:
+    except (KeyError, ValueError, ParameterValidationError, PermissionError, FileNotFoundError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
 

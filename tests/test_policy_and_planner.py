@@ -1,6 +1,14 @@
+import json
 import unittest
 
-from indonesian_opencli_adapters.models import AdapterCategory, AdapterSpec, AuthMode, ActionSpec, RiskLevel
+from indonesian_opencli_adapters.models import (
+    ActionSpec,
+    AdapterCategory,
+    AdapterSpec,
+    AuthMode,
+    RiskLevel,
+    StepSpec,
+)
 from indonesian_opencli_adapters.planner import ExecutionPlanner, ParameterValidationError
 from indonesian_opencli_adapters.policy import RateLimiter, SafetyPolicyEngine
 from indonesian_opencli_adapters.registry import get_default_registry
@@ -13,20 +21,42 @@ class PolicyAndPlannerTests(unittest.TestCase):
         self.policy = SafetyPolicyEngine(rate_limiter=self.limiter)
         self.planner = ExecutionPlanner(policy_engine=self.policy)
 
-    def test_read_only_browser_mcp_plan_redacts_sensitive_params(self) -> None:
+    def test_read_only_browser_mcp_plan_has_zero_pii_leakage(self) -> None:
         djp = self.registry.get("djp-coretax")
+        raw_npwp = "01.234.567.8-901.000"
+        raw_billing = "021948571234567"
         plan = self.planner.build_plan(
             djp,
             "check_ebilling_status",
-            {"npwp": "01.234.567.8-901.000", "billing_code": "021948571234567"},
+            {"npwp": raw_npwp, "billing_code": raw_billing},
             target="browser-mcp",
         )
         self.assertTrue(plan.policy.allowed)
         self.assertEqual(plan.policy.status, "ALLOWED")
         self.assertTrue(plan.policy.human_checkpoint_required)
-        self.assertNotIn("012345678901000", plan.redacted_params["npwp"])
+        serialized = json.dumps(plan.to_dict())
+        self.assertNotIn("012345678901000", serialized)
+        self.assertNotIn(raw_billing, serialized)
+        self.assertIn("${SENSITIVE:billing_code}", serialized)
+        self.assertTrue(plan.cli_command.startswith("id-opencli plan djp-coretax"))
         self.assertEqual(plan.commands[0]["mcp_tool"], "browser_navigate")
         self.assertEqual(plan.commands[1]["mcp_tool"], "PAUSE_FOR_HUMAN")
+        self.assertEqual(plan.commands[2]["mcp_tool"], "browser_type")
+        self.assertTrue(plan.commands[2]["sensitive_binding"])
+        self.assertEqual(plan.commands[3]["mcp_tool"], "browser_click")
+        self.assertEqual(plan.commands[4]["mcp_tool"], "browser_wait_for")
+        self.assertEqual(plan.commands[5]["mcp_tool"], "browser_snapshot_extract")
+
+    def test_select_tool_compiles_cleanly_for_browser_mcp(self) -> None:
+        bpjs = self.registry.get("bpjs-sipp")
+        plan = self.planner.build_plan(
+            bpjs,
+            "fetch_iuran_summary",
+            {"npp": "18004521", "period": "2026-11"},
+            target="browser-mcp",
+        )
+        self.assertEqual(plan.commands[2]["mcp_tool"], "browser_select_option")
+        self.assertEqual(plan.commands[2]["args"]["values"], ["2026-11"])
 
     def test_blocked_human_only_action_is_denied(self) -> None:
         djp = self.registry.get("djp-coretax")
@@ -75,7 +105,6 @@ class PolicyAndPlannerTests(unittest.TestCase):
 
     def test_rate_limiter_blocks_after_rpm_exhausted(self) -> None:
         bi = self.registry.get("bi-kurs")
-        # bi-kurs has rate_limit_rpm=30; test sliding window directly
         limiter = RateLimiter(window_seconds=60.0)
         for i in range(2):
             allowed, rem = limiter.check_and_record("custom", 2, now=100.0 + i)
@@ -83,7 +112,6 @@ class PolicyAndPlannerTests(unittest.TestCase):
             self.assertEqual(rem, 1 - i)
         allowed_3rd, _ = limiter.check_and_record("custom", 2, now=102.0)
         self.assertFalse(allowed_3rd)
-        # After window expires
         allowed_after, _ = limiter.check_and_record("custom", 2, now=161.0)
         self.assertTrue(allowed_after)
         self.assertEqual(bi.rate_limit_rpm, 30)
@@ -117,6 +145,24 @@ class PolicyAndPlannerTests(unittest.TestCase):
             self.planner.build_plan(oss, "check_kbli_requirements", {})
         with self.assertRaises(ParameterValidationError):
             self.planner.build_plan(oss, "check_kbli_requirements", {"kbli": "62019", "extra": "x"})
+
+    def test_opencli_target_retains_wait_for_and_masks_sensitive(self) -> None:
+        djp = self.registry.get("djp-coretax")
+        plan = self.planner.build_plan(
+            djp,
+            "check_ebilling_status",
+            {"npwp": "0123456789012345", "billing_code": "021948571234567"},
+            target="opencli",
+        )
+        self.assertEqual(plan.commands[2]["value"], "${SENSITIVE:billing_code}")
+        self.assertEqual(plan.commands[4]["wait_for"], "[data-testid='billing-result-table']")
+        self.assertNotIn("021948571234567", json.dumps(plan.to_dict()))
+        # Confirm no form-level pipe-joined templates exist across entire catalog
+        for ad in self.registry.list_adapters():
+            for act in ad.actions:
+                for step in act.steps:
+                    if isinstance(step, StepSpec):
+                        self.assertNotIn("|", step.value_template)
 
 
 if __name__ == "__main__":
